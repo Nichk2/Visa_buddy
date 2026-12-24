@@ -9,6 +9,7 @@ export const useVisaBuddy = () => {
   const [apiUrl, setApiUrl] = useState('');
 
   const testConnection = useCallback(async (url: string): Promise<boolean> => {
+    setConnectionStatus('connecting');
     try {
       visaBuddyApi.setBaseUrl(url);
       await visaBuddyApi.checkHealth();
@@ -66,14 +67,15 @@ export const useVisaBuddy = () => {
     setMessages([]);
   }, []);
 
-  const updateApiUrl = useCallback(async (url: string) => {
-    if (!url) {
+  const updateApiUrl = useCallback(async (url: string): Promise<boolean> => {
+    if (!url.trim()) {
       setConnectionStatus('disconnected');
       setApiUrl('');
-      return;
+      visaBuddyApi.setBaseUrl('');
+      return false;
     }
-    
-    await testConnection(url);
+
+    return testConnection(url.trim());
   }, [testConnection]);
 
   return {

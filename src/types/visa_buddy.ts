@@ -37,8 +37,8 @@ export interface LinkModalProps {
   isOpen: boolean;
   onClose: () => void;
   apiUrl?: string;
-  connectionStatus?: 'connected' | 'disconnected' | 'error';
-  onUpdateUrl?: (url: string) => void;
+  connectionStatus?: ConnectionStatus;
+  onUpdateUrl?: (url: string) => void | Promise<boolean | void>;
   onClearChat?: () => void;
 }
 
@@ -77,4 +77,4 @@ export interface SideMenuProps {
   setHoveredChatId: (id: string | null) => void;
 }
 
-export type ConnectionStatus = 'disconnected' | 'connected' | 'error';
+export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';

@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Loader2 } from 'lucide-react';
 import type {LinkModalProps} from "../types/visa_buddy"
 
 
@@ -13,10 +14,13 @@ const LinkModal: React.FC<LinkModalProps> = ({
   onClearChat
 }) => {
   const [url, setUrl] = useState(apiUrl);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const isConnecting = isSaving || connectionStatus === 'connecting';
 
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !isConnecting) onClose();
     };
 
     if (isOpen) {
@@ -29,13 +33,17 @@ const LinkModal: React.FC<LinkModalProps> = ({
       document.removeEventListener('keydown', handleEscape);
       document.body.style.overflow = 'unset';
     };
-  }, [isOpen, onClose, apiUrl]);
+  }, [isOpen, onClose, apiUrl, isConnecting]);
 
-  const handleSave = () => {
-    if (onUpdateUrl) {
-      onUpdateUrl(url);
+  const handleSave = async () => {
+    if (!onUpdateUrl || isConnecting) return;
+
+    setIsSaving(true);
+    try {
+      await onUpdateUrl(url);
+    } finally {
+      setIsSaving(false);
     }
-    onClose();
   };
 
   const handleClear = () => {
@@ -54,30 +62,34 @@ const LinkModal: React.FC<LinkModalProps> = ({
         return 'border-green-500 bg-green-500';
       case 'error':
         return 'border-red-500 bg-red-500';
+      case 'connecting':
+        return 'border-blue-500 bg-blue-500';
       default:
-        return 'border-yellow-500 bg-yellow-500';
+        return 'border-gray-400 bg-gray-400';
     }
   };
 
   const getStatusText = () => {
+    if (isConnecting) return 'Connecting…';
     switch (connectionStatus) {
       case 'connected':
         return 'Operating';
       case 'error':
         return 'Connection Error';
       default:
-        return 'Checking Connection';
+        return 'Not connected';
     }
   };
 
   const getStatusTextColor = () => {
+    if (isConnecting) return 'text-blue-600';
     switch (connectionStatus) {
       case 'connected':
         return 'text-green-600';
       case 'error':
         return 'text-red-600';
       default:
-        return 'text-yellow-600';
+        return 'text-gray-600';
     }
   };
 
@@ -91,7 +103,9 @@ const LinkModal: React.FC<LinkModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            onClick={onClose}
+            onClick={() => {
+              if (!isConnecting) onClose();
+            }}
           />
           <motion.div
             className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
@@ -104,8 +118,10 @@ const LinkModal: React.FC<LinkModalProps> = ({
             <div className="flex items-center justify-between px-6 py-4">
               <h3 className="text-lg font-semibold text-gray-900">API Configuration</h3>
               <button
+                type="button"
                 onClick={onClose}
-                className="w-8 h-8 flex items-center cursor-pointer text-3xl justify-center text-gray-500 hover:text-gray-700 transition-colors"
+                disabled={isConnecting}
+                className="w-8 h-8 flex items-center cursor-pointer text-3xl justify-center text-gray-500 hover:text-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 ×
               </button>
@@ -128,8 +144,13 @@ const LinkModal: React.FC<LinkModalProps> = ({
 
               {/* Status Indicator */}
               <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                <div className={`w-3 h-3 rounded-full ${getStatusColor()} ${connectionStatus === 'connected' ? 'animate-pulse' : connectionStatus === 'disconnected' ? 'animate-pulse' : ''}`}>
-                </div>
+                {isConnecting ? (
+                  <Loader2 className="w-5 h-5 text-blue-500 animate-spin shrink-0" aria-hidden />
+                ) : (
+                  <div
+                    className={`w-3 h-3 rounded-full shrink-0 ${getStatusColor()} ${connectionStatus === 'connected' ? 'animate-pulse' : ''}`}
+                  />
+                )}
                 <div className="flex-1">
                   <div className="text-xs text-gray-600">Connection Status</div>
                   <div className={`text-sm font-medium ${getStatusTextColor()}`}>
@@ -149,16 +170,27 @@ const LinkModal: React.FC<LinkModalProps> = ({
               {/* Action Buttons */}
               <div className="flex gap-3 pt-2">
                 <button
+                  type="button"
                   onClick={handleClear}
-                  className="flex-1 px-4 py-2.5 bg-gray-100 cursor-pointer hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-4xl transition-colors"
+                  disabled={isConnecting}
+                  className="flex-1 px-4 py-2.5 bg-gray-100 cursor-pointer hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-4xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Clear & Reset
                 </button>
                 <button
+                  type="button"
                   onClick={handleSave}
-                  className="flex-1 px-4 py-2.5 bg-red-400 hover:bg-red-500 cursor-pointer text-white text-sm font-medium rounded-4xl transition-all ease-in"
+                  disabled={isConnecting || !url.trim()}
+                  className="flex-1 px-4 py-2.5 bg-red-400 hover:bg-red-500 cursor-pointer text-white text-sm font-medium rounded-4xl transition-all ease-in disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
-                  Save & Connect
+                  {isConnecting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                      Connecting…
+                    </>
+                  ) : (
+                    'Save & Connect'
+                  )}
                 </button>
               </div>
             </div>

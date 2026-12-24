@@ -4,6 +4,7 @@ import SideMenu from "../components/SideMenu";
 import LinkModal from "../components/LinkModal";
 import InfoModal from "../components/InfoModal"; // Add this import
 import { useVisaBuddy } from "../hooks/useVisaBuddy";
+import { generateChatName } from "../utils/ChatNaming";
 import type { Message, ChatItem } from "../types/visa_buddy";
 import Maple from "../images/maple.svg"
 import Logo from "../images/Logo.svg";
@@ -110,7 +111,7 @@ const ChatInterface: React.FC = () => {
     if (!targetChatId) {
       const newChat: ChatItem = {
         id: Date.now().toString(),
-        name: inputMessage.slice(0, 30) + (inputMessage.length > 30 ? "..." : ""),
+        name: generateChatName(inputMessage),
         messages: [],
         createdAt: new Date(),
       };
@@ -128,8 +129,8 @@ const ChatInterface: React.FC = () => {
         return {
           ...chat,
           messages: [...chat.messages, userMessage],
-          name: chat.messages.length === 0 
-            ? inputMessage.slice(0, 30) + (inputMessage.length > 30 ? "..." : "")
+          name: chat.messages.length === 0
+            ? generateChatName(inputMessage)
             : chat.name
         };
       }
