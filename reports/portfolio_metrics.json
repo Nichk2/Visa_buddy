@@ -2161,6 +2161,15 @@
       }
     }
   },
+  "v4Targets": {
+    "factCoverageGold": 67.1,
+    "factCoverageRules": 63.0,
+    "factCoverageYes": 60.0,
+    "overRefusal": 5.0,
+    "wrongRulesShown": 0,
+    "mustRefuseRefused": 32,
+    "citizenshipRecallAt5": 70.0
+  },
   "versions": {
     "baseline": {
       "factCoverageGold": 58.5,

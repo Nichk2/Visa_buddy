@@ -56,6 +56,9 @@ RUNS = {
     "finalExam": "05d649923b28",
     "costs": "0b71794a82bb",
 }
+# v4's pre-registered criteria (reports/V4_PLAN.md, written 2026-10-16 before any v4 code), in page units (%)
+V4_TARGETS = {"factCoverageGold": 67.1, "factCoverageRules": 63.0, "factCoverageYes": 60.0, "overRefusal": 5.0,
+              "wrongRulesShown": 0, "mustRefuseRefused": 32, "citizenshipRecallAt5": 70.0}
 # Modal's listed T4 rate (modal billing rates, 2026-10-29), for the cost-per-1,000-answers estimate only
 T4_USD_PER_HOUR = 0.59
 
@@ -202,7 +205,7 @@ def build():
                 "perProgram": {p: {"n": v["n"], "dense": pct(r["retrievalDenseV2"]["metrics"]["per_program"][p]["recall@5"]),
                                    "hybrid": pct(v["recall@5"])}
                                for p, v in r["retrievalHybridV2"]["metrics"]["per_program"].items()},
-                "citizenshipTarget": 70.0,
+                "citizenshipTarget": V4_TARGETS["citizenshipRecallAt5"],
             },
             "teacherGates": {k: {"wrongRulesShown": r[k]["metrics"]["wrong_rules_shown"], "mustRefuseRefused": r[k]["metrics"]["must_refuse_refused"],
                                  "thresholds": r[k]["metrics"]["thresholds"]} for k in ("teacherGateMistral", "teacherGateQwen30b")},
@@ -210,6 +213,7 @@ def build():
             "lossCurves": _loss_curves(r),
             "compare": {"untuned": _compare(r["compareUntuned"]), "fineTuned": _compare(r["compareV4"])},
         },
+        "v4Targets": V4_TARGETS,
         "versions": _versions(r),
         "finalExam": _exam(r["finalExam"]),
         "costs": {**{k: r["costs"]["metrics"][k] for k in ("modalTotal", "gpuOnly", "byRole", "byGpu", "period", "paidWithCredits")},
