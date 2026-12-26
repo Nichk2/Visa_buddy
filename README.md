@@ -5,6 +5,8 @@
 The first version of this project reported an 8/10 score, 100% retrieval success and a training loss of 0.056. None of it was measured. This repository is the rebuild: the same idea, with every number traced to a recorded run, every decision written down before the result was known, and one honest fail.
 
 > Case study with interactive charts: [VisaBuddy on my portfolio](https://nichk2.github.io/nicholas_portfolio/#/case-study/visabuddy)
+>
+> Fine-tuned model (LoRA adapter and model card): [visabuddy-qwen3-4b-v4-lora on Hugging Face](https://huggingface.co/Nihck/visabuddy-qwen3-4b-v4-lora)
 
 ---
 

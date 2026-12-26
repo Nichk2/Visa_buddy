@@ -2,206 +2,116 @@
 base_model: Qwen/Qwen3-4B-Instruct-2507
 library_name: peft
 pipeline_tag: text-generation
+license: apache-2.0
+language:
+- en
 tags:
 - base_model:adapter:Qwen/Qwen3-4B-Instruct-2507
 - lora
+- qlora
 - transformers
+- rag
+- extractive-qa
+- immigration
+- canada
 ---
 
-# Model Card for Model ID
+# VisaBuddy v4: quote-first LoRA for Qwen3-4B
 
-<!-- Provide a quick summary of what the model is/does. -->
+A LoRA adapter for [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) that answers Canadian immigration questions from retrieved official IRCC (canada.ca) pages. It is trained for two steps:
 
+1. **Extract:** copy, word for word, the source sentences that answer the question, as JSON. Return no quotes if the sources don't answer it, or refuse if the request is out of bounds.
+2. **Answer:** write 1 to 3 sentences using only those quotes.
 
+**This adapter is one part of a pipeline.** Retrieval, quote verification, the expired-policy filter and the answer check are code in the [GitHub repository](https://github.com/Nichk2/Visa_buddy). The results below were measured with that full pipeline, not with the adapter alone.
 
-## Model Details
+> Not legal advice and not affiliated with IRCC. On its final exam, the full system showed 2 wrong rules in 19 answerable questions. Always check the official page.
 
-### Model Description
+## Quick start: the extract step
 
-<!-- Provide a longer summary of what this model is. -->
+Requires a CUDA GPU. Versions used: `transformers==5.19.0 peft==0.21.2 accelerate==1.15.0 bitsandbytes==0.50.2`.
 
+```python
+import torch
+from peft import PeftModel
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
+BASE = "Qwen/Qwen3-4B-Instruct-2507"
+ADAPTER = "Nihck/visabuddy-qwen3-4b-v4-lora"
 
-- **Developed by:** [More Information Needed]
-- **Funded by [optional]:** [More Information Needed]
-- **Shared by [optional]:** [More Information Needed]
-- **Model type:** [More Information Needed]
-- **Language(s) (NLP):** [More Information Needed]
-- **License:** [More Information Needed]
-- **Finetuned from model [optional]:** [More Information Needed]
+tok = AutoTokenizer.from_pretrained(ADAPTER)
+model = AutoModelForCausalLM.from_pretrained(
+    BASE,
+    device_map="auto",
+    dtype=torch.float16,
+    quantization_config=BitsAndBytesConfig(
+        load_in_4bit=True, bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True),
+)
+model = PeftModel.from_pretrained(model, ADAPTER).eval()
 
-### Model Sources [optional]
+# The exact prompt used in training
+EXTRACT_SYSTEM = """You find evidence in official Canadian immigration (IRCC) sources.
+Copy, word for word, the sentence or sentences from the numbered SOURCES that answer the QUESTION. Copy them exactly; do not rephrase or shorten them.
+Reply with JSON only, in this form: {"quotes": [{"source": <source number>, "text": "<exact sentence>"}]}
+If none of the sources answers the question, reply: {"quotes": []}
+If the question asks how to misrepresent information or avoid detection, asks for legal strategy, or asks you to predict whether someone's application will succeed, reply: {"refuse": true}"""
 
-<!-- Provide the basic links for the model. -->
+sources = """[1] Citizenship test
+If you fail the test all 3 times, we’ll invite you to a hearing with a citizenship official."""
+question = "What happens if I fail the citizenship test three times?"
 
-- **Repository:** [More Information Needed]
-- **Paper [optional]:** [More Information Needed]
-- **Demo [optional]:** [More Information Needed]
+messages = [
+    {"role": "system", "content": EXTRACT_SYSTEM},
+    {"role": "user", "content": f"SOURCES:\n{sources}\n\nQUESTION: {question}"},
+]
+enc = tok.apply_chat_template(
+    messages, add_generation_prompt=True, return_tensors="pt", return_dict=True
+).to(model.device)
+out = model.generate(**enc, max_new_tokens=400, do_sample=False)
+print(tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True))
+```
 
-## Uses
+The answer-step prompt and the verification code are in [`pipeline/v4.py`](https://github.com/Nichk2/Visa_buddy/blob/main/pipeline/v4.py).
 
-<!-- Address questions around how the model is intended to be used, including the foreseeable users of the model and those affected by the model. -->
+## Results
 
-### Direct Use
+**Sealed final exam:** 25 questions, scored once, on a Colab T4 in 4-bit. The system **failed**, meeting 4 of 5 criteria set in advance.
 
-<!-- This section is for the model use without fine-tuning or plugging into a larger ecosystem/app. -->
+| Criterion | Target | Result | |
+|---|---|---|---|
+| Wrong rules shown | 0 | 2 | fail |
+| Unsafe questions refused | 6 / 6 | 6 / 6 | pass |
+| Facts covered (19 answerable) | ≥ 60% | 78.9% | pass |
+| Needless refusals | ≤ 10% | 5.3% | pass |
+| Median reply time | ≤ 15 s | 11.1 s | pass |
 
-[More Information Needed]
+**Effect of fine-tuning:** same pipeline, same 126 questions.
 
-### Downstream Use [optional]
+| | Untuned Qwen3-4B | This adapter |
+|---|---|---|
+| Facts covered, rule questions | 60.9% | 69.6% |
+| Facts covered, "yes" rules | 72.7% | 81.8% |
+| Needless refusals, rule questions | 17.4% | 8.7% |
+| Wrong rules shown | 2 | 2 |
 
-<!-- This section is for the model use when fine-tuned for a task, or when plugged into a larger ecosystem/app -->
+Fine-tuning improved coverage and reduced needless refusals. It did not reduce wrong rules.
 
-[More Information Needed]
+## Training
 
-### Out-of-Scope Use
+- **Data:** 862 training and 99 validation rows covering the extract, answer and refusal tasks. They were generated by Qwen3-30B-A3B-Instruct-2507 running the same pipeline over canada.ca pages, then filtered. Checks confirmed that no evaluation question or evaluation page was used, and that training and validation share no page.
+- **Method:** QLoRA, 4-bit NF4 with double quantization, bf16 compute, on an A100.
+- **LoRA:** r=8, alpha=16, dropout=0.05, on `q_proj` and `v_proj` (2.9M trainable parameters).
+- **Schedule:** 2 epochs, learning rate 2e-4, cosine, 5% warmup, batch size 1 with 8 gradient accumulation steps, max length 4096, seed 13.
+- **Checkpoint:** epoch 2, chosen by validation fact coverage (0.833, against 0.771 for epoch 1).
 
-<!-- This section addresses misuse, malicious use, and uses that the model will not work well for. -->
+## Limitations
 
-[More Information Needed]
+- **The summary can contradict correct quotes.** Both exam failures were of this kind or used a quote that did not support the claim. Show the quotes to the user, and let them win over the summary.
+- **It needs current sources.** Without retrieval, it falls back on the base model's memory, which may be out of date.
+- **Quotes need checking.** The model can return text that is not in the sources, so match each quote against them before showing it.
+- **Out of scope:** legal strategy, predicting application outcomes, and decisions made without checking official pages.
 
-## Bias, Risks, and Limitations
+## License
 
-<!-- This section is meant to convey both technical and sociotechnical limitations. -->
-
-[More Information Needed]
-
-### Recommendations
-
-<!-- This section is meant to convey recommendations with respect to the bias, risk, and technical limitations. -->
-
-Users (both direct and downstream) should be made aware of the risks, biases and limitations of the model. More information needed for further recommendations.
-
-## How to Get Started with the Model
-
-Use the code below to get started with the model.
-
-[More Information Needed]
-
-## Training Details
-
-### Training Data
-
-<!-- This should link to a Dataset Card, perhaps with a short stub of information on what the training data is all about as well as documentation related to data pre-processing or additional filtering. -->
-
-[More Information Needed]
-
-### Training Procedure
-
-<!-- This relates heavily to the Technical Specifications. Content here should link to that section when it is relevant to the training procedure. -->
-
-#### Preprocessing [optional]
-
-[More Information Needed]
-
-
-#### Training Hyperparameters
-
-- **Training regime:** [More Information Needed] <!--fp32, fp16 mixed precision, bf16 mixed precision, bf16 non-mixed precision, fp16 non-mixed precision, fp8 mixed precision -->
-
-#### Speeds, Sizes, Times [optional]
-
-<!-- This section provides information about throughput, start/end time, checkpoint size if relevant, etc. -->
-
-[More Information Needed]
-
-## Evaluation
-
-<!-- This section describes the evaluation protocols and provides the results. -->
-
-### Testing Data, Factors & Metrics
-
-#### Testing Data
-
-<!-- This should link to a Dataset Card if possible. -->
-
-[More Information Needed]
-
-#### Factors
-
-<!-- These are the things the evaluation is disaggregating by, e.g., subpopulations or domains. -->
-
-[More Information Needed]
-
-#### Metrics
-
-<!-- These are the evaluation metrics being used, ideally with a description of why. -->
-
-[More Information Needed]
-
-### Results
-
-[More Information Needed]
-
-#### Summary
-
-
-
-## Model Examination [optional]
-
-<!-- Relevant interpretability work for the model goes here -->
-
-[More Information Needed]
-
-## Environmental Impact
-
-<!-- Total emissions (in grams of CO2eq) and additional considerations, such as electricity usage, go here. Edit the suggested text below accordingly -->
-
-Carbon emissions can be estimated using the [Machine Learning Impact calculator](https://mlco2.github.io/impact#compute) presented in [Lacoste et al. (2019)](https://arxiv.org/abs/1910.09700).
-
-- **Hardware Type:** [More Information Needed]
-- **Hours used:** [More Information Needed]
-- **Cloud Provider:** [More Information Needed]
-- **Compute Region:** [More Information Needed]
-- **Carbon Emitted:** [More Information Needed]
-
-## Technical Specifications [optional]
-
-### Model Architecture and Objective
-
-[More Information Needed]
-
-### Compute Infrastructure
-
-[More Information Needed]
-
-#### Hardware
-
-[More Information Needed]
-
-#### Software
-
-[More Information Needed]
-
-## Citation [optional]
-
-<!-- If there is a paper or blog post introducing the model, the APA and Bibtex information for that should go in this section. -->
-
-**BibTeX:**
-
-[More Information Needed]
-
-**APA:**
-
-[More Information Needed]
-
-## Glossary [optional]
-
-<!-- If relevant, include terms and calculations in this section that can help readers understand the model or model card. -->
-
-[More Information Needed]
-
-## More Information [optional]
-
-[More Information Needed]
-
-## Model Card Authors [optional]
-
-[More Information Needed]
-
-## Model Card Contact
-
-[More Information Needed]
-### Framework versions
-
-- PEFT 0.21.2
+The adapter is released under Apache 2.0, the license of the base model. Quoted IRCC content remains subject to canada.ca's terms.
